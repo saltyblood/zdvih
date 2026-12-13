@@ -15,7 +15,7 @@ Zdvih is an offline gym workout log built with React Native and Expo. These rule
 
 ## Stack rules
 
-- Expo **SDK 58** exactly. The App Store version of **Expo Go** for iPhone supports only the latest SDK (58 as of November 2026), and the app must run in it. Never change the SDK unless the user asks.
+- Expo **SDK 58** exactly. The App Store version of **Expo Go** for iPhone supports only the latest SDK, and the app must run in it. Never change the SDK unless the user asks.
 - Add any `expo-*` or `react-native-*` package only with `npx expo install <pkg>`. Pure-JS dev tools (vitest, sql.js, eslint) with `npm install -D`.
 - No native code, no config plugins that need a development build, no `expo prebuild`.
 - No network access in app code: no `fetch`, `axios`, `XMLHttpRequest`, analytics or remote services.

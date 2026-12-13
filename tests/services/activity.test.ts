@@ -32,7 +32,7 @@ beforeEach(async () => {
   svc = createWorkoutService({ db, notifier, clock });
 });
 
-describe('N1-N3 notification id consistency (4.5a)', () => {
+describe('N1-N3 notification id consistency (4.6)', () => {
   it('touch with no active workout does nothing', async () => {
     await doTouch();
     expect(notifier.scheduled).toHaveLength(0);

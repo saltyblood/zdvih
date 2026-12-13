@@ -6,7 +6,7 @@
 
 ## 0. One-paragraph summary
 
-Zdvih is an offline, single-user React Native (Expo SDK 58) app for logging gym workouts. The user starts a **workout**, logs **sets** (exercise + weight + reps) while seeing the sets of the **previous workout** for that exercise, and finishes the workout. A 180-second **rest** countdown starts automatically when the phone is **picked up** after lying still for at least 10 seconds (accelerometer), or manually by a button; when it ends the phone vibrates (app open) or a local notification fires (background / locked). While a workout is active the screen is kept on, and a reminder notification fires after 30 minutes of inactivity. History lists finished workouts; a progress screen charts the **estimated 1RM** (Epley) of the best set per workout. All data lives in a local SQLite database.
+Zdvih is an offline, single-user React Native (Expo SDK 58) app for logging gym workouts. The user starts a **workout**, logs **sets** (exercise + weight + reps) while seeing the sets of the **previous workout** for that exercise, and finishes the workout. A 180-second **rest** countdown starts automatically when the phone is **picked up** after lying still for at least 10 seconds (accelerometer), or manually by a button; when it ends, a "Rest is over" notification is shown (a silent banner plus vibration with the app open, with sound in the background / on the lock screen). While a workout is active the screen is kept on, and a reminder notification fires after 30 minutes of inactivity. History lists finished workouts; a progress screen charts the **estimated 1RM** (Epley) of the best set per workout. All data lives in a local SQLite database.
 
 ## 1. Goal and scope
 
@@ -19,7 +19,7 @@ Zdvih is an offline, single-user React Native (Expo SDK 58) app for logging gym 
 | # | Open point | Decision |
 |---|---|---|
 | D1 | Project layout | Single Expo app at the **repository root** (no `frontend/`/`backend/` split — there is no backend). Expo Router (file-based routes in `app/`). TypeScript `strict: true`. |
-| D2 | SDK pinning | Expo **SDK 58**, the version supported by Expo Go in the App Store (iOS Expo Go runs only the latest SDK; the project moved from SDK 54 to 58 in November 2026 for this reason). Every native-related package MUST be added with `npx expo install <pkg>` so its version matches SDK 58. Never run `npm install` for an `expo-*` or `react-native-*` package. |
+| D2 | SDK pinning | Expo **SDK 58**, the version supported by Expo Go in the App Store (iOS Expo Go runs only the latest SDK). Every native-related package MUST be added with `npx expo install <pkg>` so its version matches SDK 58. Never run `npm install` for an `expo-*` or `react-native-*` package. |
 | D3 | Testability boundary | Code in `src/domain`, `src/db/` (except `expoDb.ts`), `src/repos`, `src/services` MUST NOT import `react-native`, `expo-*` or React. Platform APIs reach them only through the interfaces in §5.2 (`Db`, `Notifier`, `Clock`). This lets all logic be tested in Node. |
 | D4 | Test runner | **Vitest** (Node environment) for domain, repositories and services. Repositories are tested against **sql.js** (SQLite compiled to WebAssembly, no native build — works on Windows) through a test adapter implementing `Db`. No component/UI tests in v1; UI criteria are verified manually (§9). |
 | D5 | Money-like units | Weight stored as **integer centi-kilograms** (`weight_cg`, 102.5 kg → `10250`). Never floats in the database. Conversion only in `src/domain/weight.ts`. |
@@ -28,15 +28,15 @@ Zdvih is an offline, single-user React Native (Expo SDK 58) app for logging gym 
 | D8 | Vibration | `Vibration.vibrate()` from `react-native` (stronger than a single haptic tap; no extra dependency). `expo-haptics` from `project.md` is **not** used — deliberate deviation. |
 | D9 | Chart | Own minimal `LineChart` component built on **`react-native-svg`** (included in Expo Go). No chart library: fewer dependencies and no native-module risk in Expo Go. |
 | D10 | Rest and reminder state | Persisted on the active workout row (`rest_ends_at`, notification ids) so they survive the app being killed (1.3a, 3.4e). Remaining time is always `rest_ends_at − now`, never a counter. |
-| D11 | Foreground notifications | `Notifications.setNotificationHandler`: in the foreground, notifications with `data.kind = 'rest'` are shown as a banner **without sound** (the app vibrates itself, T4); `data.kind = 'reminder'` is shown as a banner. In the background / on the lock screen, `rest` and `reminder` notifications are delivered with the default sound (content `sound: 'default'`; reminder sound added at the user's request, November 2026); iOS adds vibration according to the phone's Sounds & Haptics settings (the app cannot force it). `expoNotifier.schedule` sets the content per kind. Changed in November 2026 at the user's request (previously the rest notification was hidden in the foreground). |
+| D11 | Foreground notifications | `Notifications.setNotificationHandler`: in the foreground, notifications with `data.kind = 'rest'` are shown as a banner **without sound** (the app vibrates itself, T4); `data.kind = 'reminder'` is shown as a banner. In the background / on the lock screen, `rest` and `reminder` notifications are delivered with the default sound (content `sound: 'default'`); iOS adds vibration according to the phone's Sounds & Haptics settings (the app cannot force it). `expoNotifier.schedule` sets the content per kind. |
 | D12 | Where runtime logic lives | One root component `WorkoutRuntime` (mounted in `app/_layout.tsx`) owns keep-awake, the accelerometer subscription, the countdown tick and `AppState` handling, so they work on every screen while a workout is active. |
 | D13 | Dev-only time overrides | In development builds (`__DEV__`) the env vars `EXPO_PUBLIC_REST_SECONDS` and `EXPO_PUBLIC_REMINDER_SECONDS` override 180 and 1800 so the timers can be tested by hand. Ignored when `__DEV__` is false. |
 | D14 | Notification permission | Requested when the user starts their **first** workout, not at app launch. |
 | D15 | State management | No state library. A React context `ActiveWorkoutContext` exposes the active workout and a `refresh()`; list screens reload from repositories in `useFocusEffect`. |
-| D16 | Transactions on the phone | `expoDb.transaction` uses **`withTransactionAsync`**, not `withExclusiveTransactionAsync`: the exclusive variant opens a new connection on which `PRAGMA foreign_keys` is not set. Because `withTransactionAsync` is not exclusive, `expoDb.ts` MUST serialise all calls through one promise queue (mutex) so no other query interleaves with a running transaction. Consequence: inside `transaction(fn)` every query MUST go through the `tx` handle passed to `fn` (and repos built on `tx`), never the outer `db` — on the phone an outer-handle call queues behind the running transaction and deadlocks. The sql.js test adapter throws on outer-handle calls while a transaction is open, so tests catch this. |
+| D16 | Transactions on the phone | `expoDb.transaction` uses **`withTransactionAsync`**, not `withExclusiveTransactionAsync`: the exclusive variant opens a new connection on which `PRAGMA foreign_keys` is not set. Because `withTransactionAsync` is not exclusive, `expoDb.ts` MUST serialise all calls through one promise queue (mutex) so no other query interleaves with a running transaction. Consequence: inside `transaction(fn)` every query MUST go through the `tx` handle passed to `fn` (and repos built on `tx`), never the outer `db` — on the phone an outer-handle call queues behind the running transaction and deadlocks. The sql.js test adapter mirrors this FIFO queue and throws on an outer-handle call made from inside a running transaction callback, so tests catch the deadlock instead of hanging. |
 | D17 | No reliance on cascades | Deleting a workout deletes its sets with an explicit `DELETE FROM sets WHERE workout_id = ?` in the same transaction. `ON DELETE CASCADE` stays in the schema as a safety net only. |
 | D18 | Device check screen | Step 1 adds a development-only screen `app/dev-check.tsx` (route hidden when `__DEV__` is false), reachable from a "Device check" link on the home screen that is rendered only when `__DEV__` is true, with: "Notify in 10 s" (local notification), "Vibrate", a keep-awake toggle, a live accelerometer read-out showing the per-sample delta, and "SQLite write/read". The human runs it on the iPhone in Expo Go right after step 1 to confirm every native capability before any feature is built; the delta read-out is later used to tune the detector thresholds (R3). |
-| D19 | Content below the iOS header | In SDK 58 (expo-router native stack on iOS 26), when no header background is set the header becomes a transparent Liquid Glass bar drawn **over** the screen content (`useHeaderConfigProps`: `usesSystemBackground`), so top content ends up under the header and the status bar (seen on the iPhone). The root `<Stack>` in `app/_layout.tsx` MUST set `screenOptions={{ headerTransparent: false }}` so the header is opaque and every screen is laid out below it; no screen may set `headerTransparent: true` or hard-code a top padding for the header. Content fixed at the bottom (e.g. `RestBar` + "Log set" in §6.2) respects the bottom safe-area inset. Bottom insets are applied once: a scroll view pads its content with `insets.bottom` (from `useSafeAreaInsets`) **or** uses `contentInsetAdjustmentBehavior="automatic"`, never both (both add the home-indicator space twice). Each UI step's manual check includes "nothing is hidden under the header". |
+| D19 | Content below the iOS header | In SDK 58 (expo-router native stack on iOS 26), when no header background is set the header becomes a transparent Liquid Glass bar drawn **over** the screen content (`useHeaderConfigProps`: `usesSystemBackground`), so top content ends up under the header and the status bar. The root `<Stack>` in `app/_layout.tsx` MUST set `screenOptions={{ headerTransparent: false }}` so the header is opaque and every screen is laid out below it; no screen may set `headerTransparent: true` or hard-code a top padding for the header. Content fixed at the bottom (e.g. `RestBar` + "Log set" in §6.2) respects the bottom safe-area inset. Bottom insets are applied once: a scroll view pads its content with `insets.bottom` (from `useSafeAreaInsets`) **or** uses `contentInsetAdjustmentBehavior="automatic"`, never both (both add the home-indicator space twice). Each UI step's manual check includes "nothing is hidden under the header". |
 
 ## 3. Data model
 
@@ -155,7 +155,7 @@ Display names of muscle groups: Chest, Back, Shoulders, Biceps, Triceps, Quads, 
 - **R2.** The reminder never changes the workout (1.5c). W2 cancels it (1.5d).
 - **R3.** `touch` lives in `src/services/activity.ts` as a plain exported function `touch({ db, notifier, clock, reminderSeconds })`, shared by `workoutService` (W1, S3, S4) and `restService` (T1, T2); neither service keeps its own copy. It is called after the activity's transaction has committed, never inside `transaction(fn)` (D16), and follows N1 and N3.
 
-### 4.5a Notification id consistency
+### 4.6 Notification id consistency
 Notifier calls cannot be part of a SQL transaction, and service calls can overlap (e.g. `onPickup` fires on its own while the user taps Finish). The stored notification ids (`reminder_notification_id`, `rest_notification_id`) therefore follow these rules; no global lock is used.
 - **N1. Replacing an id** (R1 `touch`, T1 `startRest`): (1) read the active workout and the currently stored id `old` (no active workout → return); (2) schedule the new notification → `new` (may be `null`, T6); (3) conditional write `UPDATE workouts SET <col> = :new, … WHERE id = :id AND finished_at IS NULL AND <col> IS :old`; (4) if `changes = 0` (the workout was finished, or another call replaced the id first) → cancel `new` and stop; else cancel `old` if not null. Result: at most one pending notification of each kind per active workout, and never a pending one for a finished workout. For `touch`, `last_activity_at` is written in the same conditional UPDATE; a lost race only loses a timestamp a few ms old, which is accepted. For T1 and T3, the rest columns (`rest_ends_at`, `rest_notification_id`) are written in the same conditional UPDATE, and its condition also includes `rest_ends_at IS :oldEnds` (the value read in step 1), so a concurrent start, restart or clear is detected even when permission is denied and both ids are NULL. A lost write therefore also happens when a concurrent clear (T2/T4/T5/W2) committed in between; for T3 and for `touch` that is the intended outcome, and for an explicit `startRest` it is accepted: the call resolves without starting a rest, the UI shows the idle state, and the user taps again (window ≈ one 250 ms tick).
 - **N2. Clearing ids** (W2 finish, T2 stop; **not** T4/T5, which clear an expired rest and keep its notification so it is still delivered — their conditional clear on `rest_ends_at ≤ now` already leaves a concurrently restarted rest untouched): cancel the stored ids first (so a crash right after leaves no stray notification); then, inside the transaction, re-read the ids and write NULL/finish; after commit cancel any id read inside the transaction that differs from the one cancelled before (a concurrent N1 won in between).
@@ -163,7 +163,7 @@ Notifier calls cannot be part of a SQL transaction, and service calls can overla
 - **Residual risk (accepted):** if iOS kills the app between step (2) and step (3) of N1, the new notification is scheduled but not stored and cannot be cancelled by W2; it fires once at most (a reminder 30 min later or a rest alert). Not reachable in tests.
 - **Tests** (service, with fakes): two concurrent `touch` calls (`Promise.all`) → exactly one pending reminder and its id is the stored one; `touch` overlapping `finishWorkout` → no pending reminder, finished row has NULL ids; FakeNotifier `schedule` throwing → `addSet` resolves and the set exists; double `startWorkout` via `Promise.all` → one workout and one `WORKOUT_ALREADY_ACTIVE`. The sql.js adapter's D16 guard throws on outer-handle calls while a transaction is open; these tests must interleave calls between transactions (e.g. a FakeNotifier with an awaitable/delayed `schedule`), not inside one.
 
-### 4.6 Error codes
+### 4.7 Error codes
 `WORKOUT_ALREADY_ACTIVE`, `NO_ACTIVE_WORKOUT`, `NOT_FOUND`, `WEIGHT_INVALID`, `REPS_INVALID`, `NAME_INVALID`, `EXERCISE_EXISTS`, `EXERCISE_BUILTIN`, `EXERCISE_IN_USE`. Thrown as `AppError(code)` from `src/domain/errors.ts`; mapped to English text in `src/strings.ts`.
 
 ## 5. Module design
@@ -186,25 +186,32 @@ src/
   strings.ts                  # all UI text + error code → message
   domain/                     # pure functions, no I/O
     errors.ts  weight.ts  oneRepMax.ts  volume.ts  time.ts  validation.ts  pickupDetector.ts
+    setInput.ts               # log-set field validation, centi-kg → field text
+    chart.ts                  # LineChart point layout, y-label width
+    historyFormat.ts          # history and progress row text
   db/
     db.ts                     # Db interface (§5.2)
     migrations.ts             # migration list + seed + runMigrations(db)
     expoDb.ts                 # Db adapter over expo-sqlite (the only file here importing expo)
   repos/
-    exerciseRepo.ts  workoutRepo.ts  setRepo.ts
+    exerciseRepo.ts  workoutRepo.ts  setRepo.ts  settingsRepo.ts
   services/
     ports.ts                  # Notifier, Clock interfaces
     activity.ts               # touch() — R1, R3, N1, N3 (shared by both services)
-    workoutService.ts         # W1–W4, S3–S5, R1–R2
-    restService.ts            # T1–T2, T5 decision logic
+    workoutService.ts         # W1–W4, S3–S5, R1–R2, N2
+    restService.ts            # T1–T5 state logic, N1/N2 for the rest id
+    restTick.ts               # T4 crossing decision used by the 250 ms tick
     exerciseService.ts        # E1–E3
+    exercisePicker.ts         # picker grouping (E1 order) and search
+    settingsService.ts        # D14 first-workout permission request, T6 hint flag
   platform/                   # adapters that import expo / react-native
     expoNotifier.ts           # Notifier over expo-notifications + handler (D11) + permission
     systemClock.ts
   ui/
     ActiveWorkoutContext.tsx
     WorkoutRuntime.tsx        # keep-awake, accelerometer → detector, tick, AppState
-    components/  LineChart.tsx RestBar.tsx SetRow.tsx Button.tsx ConfirmDialog.ts EmptyState.tsx
+    useNow.ts                 # current time for elapsed-minute labels
+    components/  LineChart.tsx RestBar.tsx SetRow.tsx Button.tsx ConfirmDialog.ts EmptyState.tsx NotificationHint.tsx
 tests/
   support/sqljsDb.ts          # Db adapter over sql.js
   support/fakes.ts            # FakeNotifier, FakeClock
@@ -328,7 +335,7 @@ While `active != null`: `useKeepAwake()` (1.4a — unmounting it restores auto-l
 
 - **Unit (Vitest):** every function in `src/domain`, including the pickup detector with synthetic sample sequences.
 - **Repository/service (Vitest + sql.js + FakeNotifier + FakeClock):** each test creates a fresh in-memory database via `runMigrations`. FakeNotifier records `schedule`/`cancel` calls and can simulate denied permission. FakeClock is advanced manually.
-- **Manual on device (Expo Go, iPhone):** UI criteria and anything needing real sensors, notifications or the lock screen; checklist in §9, run by the human after each UI step.
+- **Manual on device (Expo Go, iPhone):** UI criteria and anything needing real sensors, notifications or the lock screen; checklist in §8, run by the human after each UI step.
 - Agents MUST NOT disable, skip or delete tests.
 
 ## 8. Acceptance criteria → verification matrix
@@ -406,8 +413,8 @@ Each numbered step is **one run of the pipeline**: `/implement zdvih-design.md <
 
 1. **Scaffold, device check & domain.** Create the Expo SDK 58 app at the repo root (TypeScript template, Expo Router), `strict` TS, scripts and ESLint config of §9, Vitest config, folder skeleton of §5.1, `src/config.ts`, `src/strings.ts`, `src/domain/*` except the detector. Install `expo-sqlite expo-sensors expo-notifications expo-keep-awake react-native-svg` with `npx expo install`. Add the dev-check screen (D18). Unit tests for weight, reps, names, e1RM, volume, time. **Human checkpoint:** open the dev-check screen on the iPhone and confirm all five capabilities before step 2.
 2. **Database.** `Db` interface, `expoDb.ts`, `tests/support/sqljsDb.ts`, migrations + seed + settings table. Exercise repo/service (E1–E3). Tests 4.1a, 4.1b, 4.2a–c.
-3. **Workout & set services.** `ports.ts`, fakes, workoutService (W1–W4, S3–S5, R1–R2, `progress`). Tests for 1.1–1.5 (service parts), 2.x, 5.1a, 5.2a, 5.3a, 5.4a.
-4. **Rest service & detector.** First move `touch` out of `workoutService` into `src/services/activity.ts` (R3) and bring the step-3 code in line with §4.5a (N1–N3) and the W1 double-start mapping, with the §4.5a tests. Then `restService` (T1–T5, using `activity.touch` and N1/N2 for the rest id), `pickupDetector`. Tests for 3.x (service and unit parts). Existing step-3 tests must keep passing.
+3. **Workout & set services.** `ports.ts`, fakes, `activity.ts` with the shared `touch` (R1, R3, N1, N3), workoutService (W1–W4 incl. the W1 double-start mapping, S3–S5, R1–R2, N2 for finish, `progress`). Tests for 1.1–1.5 (service parts), 2.x, 5.1a, 5.2a, 5.3a, 5.4a and the §4.6 tests.
+4. **Rest service & detector.** `restService` (T1–T5, using `activity.touch`, N1 for replacing and N2 for clearing the rest id), `pickupDetector`. Tests for 3.x (service and unit parts) and races on the rest id.
 5. **App shell.** `expoNotifier.ts`, `systemClock.ts`, `_layout.tsx` (DB open, migrations, notification handler D11), `ActiveWorkoutContext`, Home, Active workout screen (sets list, Finish), `WorkoutRuntime` with keep-awake and AppState (no accelerometer yet).
 6. **Log set.** Log/edit set screen with picker, previous sets, prefill, validation, delete.
 7. **Rest UI & sensors.** `RestBar`, countdown tick + vibration (T4), the cold-start `onForeground()` call (T5, §6.3), accelerometer wiring to the detector, permission request (D14) and hint (T6), D13 overrides.
@@ -420,13 +427,13 @@ After steps 5–9 the human runs the manual checks of §8 on the iPhone.
 
 | # | Risk | Mitigation / decision |
 |---|---|---|
-| R1 | Expo Go in the App Store supports only the latest SDK (58 as of November 2026); when Expo releases a newer SDK, the App Store build stops opening this project until it is upgraded; an agent may install newer package versions or use newer APIs. | D2: `npx expo install` only; CLAUDE.md repeats it; `expo-doctor` may be run by the human when dependencies change. |
+| R1 | Expo Go in the App Store supports only the latest SDK; when Expo releases a newer SDK, the App Store build stops opening this project until it is upgraded; an agent may install newer package versions or use newer APIs. | D2: `npx expo install` only; CLAUDE.md repeats it; `expo-doctor` may be run by the human when dependencies change. |
 | R2 | Accelerometer works only with the app open and the screen on. | Keep-awake during an active workout (1.4a); higher battery use accepted. |
 | R3 | Thresholds for "still" and "pickup" depend on the phone and surface (bench, floor). | Values in `src/config.ts`, tuned manually on the iPhone in step 7; the 10-second rule is fixed by SPEC. |
 | R4 | sql.js in tests and expo-sqlite on the phone may differ in edge behaviour; `expoDb.ts` itself has no automated tests. | Only standard SQLite features (partial and expression indexes exist since SQLite 3.8/3.9); `PRAGMA foreign_keys` set by both adapters; no reliance on cascades (D17); serialised access (D16); dev-check write/read after step 1 and a full manual run after step 5. |
-| R10 | Library docs consulted while writing this document partly showed newer SDK pages; SDK 58 details (notification trigger shape, handler fields) may differ slightly. | Packages pinned by `npx expo install`; TypeScript types of the installed versions are authoritative; the dev-check screen (D18) proves each capability on the phone before features depend on it. |
 | R5 | User denies notification permission. | Timers still work in the app; one-time hint (T6). |
 | R6 | iOS may kill the app in the background. | All timer state is persisted (D10); the scheduled notifications are owned by iOS and still fire. |
 | R7 | Vibration in the gym may be missed. | With the app open the "Rest is over" banner is shown as well (D11); the countdown is also visible on screen. |
 | R8 | Development is on Windows: no iOS Simulator, no local iOS build. | Test on the physical iPhone via Expo Go; `expo export` is the agents' build check. |
 | R9 | One `/implement` run over the whole document is too large to review. | §11: one run per step. |
+| R10 | SDK 58 API details (notification trigger shape, handler fields, sensor timestamp unit) may differ from documentation examples written for other SDK versions. | Packages pinned by `npx expo install`; TypeScript types of the installed versions are authoritative; the dev-check screen (D18) proves each capability on the phone before features depend on it. |
